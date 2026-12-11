@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alamin Pro Max — লোকেশন শেয়ার</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#ffffff; --text:#1a1d29; --muted:#6b7280;
+    --accent:#2563eb; --accent-dark:#1d4ed8; --ok:#16a34a; --err:#dc2626; --border:#e5e7eb;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#111318; --card:#1b1e27; --text:#f1f2f6; --muted:#9aa0ac; --border:#2b2f3a; }
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+  }
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:16px;
+    padding:28px; max-width:420px; width:100%; box-shadow:0 4px 24px rgba(0,0,0,.06);
+  }
+  h1{font-size:1.3rem; margin:0 0 4px;}
+  p.sub{color:var(--muted); margin:0 0 20px; font-size:.92rem;}
+  label{font-size:.85rem; color:var(--muted); display:block; margin:14px 0 6px;}
+  input{
+    width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border);
+    background:transparent; color:var(--text); font-size:.95rem;
+  }
+  button{
+    width:100%; margin-top:20px; padding:13px; border:none; border-radius:10px;
+    background:var(--accent); color:#fff; font-size:1rem; font-weight:600; cursor:pointer;
+  }
+  button:active{background:var(--accent-dark);}
+  button.stop{background:var(--err);}
+  button:disabled{opacity:.5; cursor:not-allowed;}
+  .status{
+    margin-top:16px; padding:12px; border-radius:10px; font-size:.85rem;
+    background:rgba(37,99,235,.08); color:var(--text); min-height:20px; word-break:break-word;
+  }
+  .status.ok{color:var(--ok);}
+  .status.err{color:var(--err);}
+  .note{margin-top:16px; font-size:.78rem; color:var(--muted); line-height:1.5;}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Alamin Pro Max</h1>
+    <p class="sub">লাইভ লোকেশন Telegram-এ পাঠানোর সেটআপ</p>
+
+    <label for="token">Telegram Bot Token</label>
+    <input id="token" type="text" placeholder="123456789:ABC-DEF...">
+
+    <label for="chatid">Chat ID</label>
+    <input id="chatid" type="text" placeholder="যেমন: 987654321">
+
+    <label for="interval">আপডেট ইন্টারভাল (সেকেন্ড)</label>
+    <input id="interval" type="number" value="60" min="10">
+
+    <button id="toggleBtn">লোকেশন শেয়ার শুরু করুন</button>
+
+    <div id="status" class="status">বন্ধ আছে</div>
+
+    <div class="note">
+      এই পেজ চালু থাকা অবস্থায় (ব্রাউজার ট্যাব খোলা) প্রতি নির্দিষ্ট সময় পরপর লোকেশন আপনার
+      Telegram বটে পাঠানো হবে। ট্যাব বন্ধ করলে বা ফোন লক হলে পাঠানো বন্ধ হয়ে যাবে —
+      সত্যিকারের ব্যাকগ্রাউন্ড ট্র্যাকিংয়ের জন্য Android অ্যাপ ভার্সনটি ব্যবহার করুন।
+      টোকেন ও চ্যাট আইডি শুধু আপনার নিজের ব্রাউজারে (localStorage) সংরক্ষিত হয়, কোথাও পাঠানো হয় না।
+    </div>
+  </div>
+
+<script>
+(function(){
+  const tokenEl = document.getElementById('token');
+  const chatEl = document.getElementById('chatid');
+  const intervalEl = document.getElementById('interval');
+  const btn = document.getElementById('toggleBtn');
+  const statusEl = document.getElementById('status');
+
+  let watchId = null;
+  let timerId = null;
+  let lastPos = null;
+  let running = false;
+
+  function setStatus(msg, cls){
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (cls ? ' ' + cls : '');
+  }
+
+  function loadSaved(){
+    try{
+      const t = localStorage.getItem('apm_token');
+      const c = localStorage.getItem('apm_chat');
+      const i = localStorage.getItem('apm_interval');
+      if(t) tokenEl.value = t;
+      if(c) chatEl.value = c;
+      if(i) intervalEl.value = i;
+    }catch(e){ /* storage unavailable, start blank */ }
+  }
+
+  function saveSettings(){
+    try{
+      localStorage.setItem('apm_token', tokenEl.value.trim());
+      localStorage.setItem('apm_chat', chatEl.value.trim());
+      localStorage.setItem('apm_interval', intervalEl.value);
+    }catch(e){ /* ignore if storage unavailable */ }
+  }
+
+  async function sendLocation(lat, lon){
+    const token = tokenEl.value.trim();
+    const chat = chatEl.value.trim();
+    if(!token || !chat){
+      setStatus('Bot Token বা Chat ID দেওয়া হয়নি', 'err');
+      return;
+    }
+    const url = `https://api.telegram.org/bot${token}/sendLocation?chat_id=${encodeURIComponent(chat)}&latitude=${lat}&longitude=${lon}`;
+    try{
+      const res = await fetch(url);
+      const data = await res.json();
+      if(data.ok){
+        setStatus('পাঠানো হয়েছে: ' + lat.toFixed(5) + ', ' + lon.toFixed(5) + ' — ' + new Date().toLocaleTimeString('bn-BD'), 'ok');
+      }else{
+        setStatus('Telegram ত্রুটি: ' + (data.description || 'অজানা সমস্যা'), 'err');
+      }
+    }catch(e){
+      setStatus('নেটওয়ার্ক ত্রুটি, আবার চেষ্টা করা হবে', 'err');
+    }
+  }
+
+  function tick(){
+    if(lastPos){
+      sendLocation(lastPos.coords.latitude, lastPos.coords.longitude);
+    }
+  }
+
+  function start(){
+    if(!('geolocation' in navigator)){
+      setStatus('এই ব্রাউজার লোকেশন সাপোর্ট করে না', 'err');
+      return;
+    }
+    saveSettings();
+    running = true;
+    btn.textContent = 'লোকেশন শেয়ার বন্ধ করুন';
+    btn.classList.add('stop');
+    setStatus('লোকেশনের অনুমতি চাওয়া হচ্ছে...');
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => { lastPos = pos; },
+      (err) => { setStatus('লোকেশন ত্রুটি: ' + err.message, 'err'); },
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+    );
+
+    const seconds = Math.max(10, parseInt(intervalEl.value, 10) || 60);
+    timerId = setInterval(tick, seconds * 1000);
+    setTimeout(tick, 3000);
+  }
+
+  function stop(){
+    running = false;
+    btn.textContent = 'লোকেশন শেয়ার শুরু করুন';
+    btn.classList.remove('stop');
+    if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+    if(timerId !== null){ clearInterval(timerId); timerId = null; }
+    setStatus('বন্ধ আছে');
+  }
+
+  btn.addEventListener('click', () => { running ? stop() : start(); });
+
+  loadSaved();
+})();
+</script>
+</body>
+</html>
